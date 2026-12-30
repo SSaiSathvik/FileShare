@@ -288,7 +288,10 @@
         </div>
         <div id="warn" role="alert"></div>
       </section>
-      <small>Keep both devices awake and this page open until verified.</small>
+      <small
+        >Keep both devices awake. Do not refresh or close either tab until
+        verification and downloads finish.</small
+      >
       <details>
         <summary>How does FileShare work?</summary>
         <p>
@@ -302,13 +305,14 @@
           other’s IP addresses. Restricted networks can prevent a connection.
         </p>
         <p>
-          Use desktop Chrome or Edge for large downloads. Other browsers may be
-          limited to 128 MiB per file. Save each file separately. Folder names
-          appear in the list, but folders aren't recreated. Only accept files
-          from people you trust.
+          For large files, use the save dialog when available. Otherwise, files
+          over 128 MiB stream to Downloads in supported browsers. Allow
+          downloads and keep this tab open. If blocked, use desktop Edge or
+          Chrome. Save each file separately. Folder names appear in the list,
+          but folders aren't recreated. Only accept files from people you trust.
         </p>
       </details>
     </main>
-    <script defer src="app.js"></script>
+    <script defer src="app.js?v=3"></script>
   </body>
 </html>

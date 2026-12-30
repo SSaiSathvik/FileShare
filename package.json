@@ -1,1 +1,17 @@
-{"name":"fileshare","private":true,"scripts":{"build":"esbuild main.mjs --bundle --minify --outfile=app.js","test":"node test.mjs"},"dependencies":{"peerjs":"1.5.5","hash-wasm":"4.13.0","qrcode":"1.5.4"},"devDependencies":{"werift":"0.29.5","esbuild":"0.28.2"}}
+{
+  "name": "fileshare",
+  "private": true,
+  "scripts": {
+    "build": "esbuild main.mjs --bundle --minify --outfile=app.js",
+    "test": "node worker-test.mjs && node test.mjs"
+  },
+  "dependencies": {
+    "peerjs": "1.5.5",
+    "hash-wasm": "4.13.0",
+    "qrcode": "1.5.4"
+  },
+  "devDependencies": {
+    "werift": "0.29.5",
+    "esbuild": "0.28.2"
+  }
+}

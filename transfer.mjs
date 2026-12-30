@@ -41,9 +41,9 @@ export function channel(dc, key, sender, handle, fail) {
         const frame = new Uint8Array(e.data);
         const data = new Uint8Array(
           await crypto.subtle.decrypt(
-            { ...params(!sender, inc++), iv: frame.slice(0, 12) },
+            { ...params(!sender, inc++), iv: frame.subarray(0, 12) },
             key,
-            frame.slice(12),
+            frame.subarray(12),
           ),
         );
         await handle(
@@ -75,26 +75,43 @@ export function channel(dc, key, sender, handle, fail) {
 export async function transmit(file, send, ready) {
   const hash = await createSHA256();
   for (let pos = 0; pos < file.size;) {
-    await ready(pos);
-    const chunk = new Uint8Array(
-      await file.slice(pos, pos + 49152).arrayBuffer(),
+    // Read 32 frames per file operation, but keep bounded WebRTC messages.
+    const block = new Uint8Array(
+      await file
+        .slice(pos, Math.min(file.size, pos + 32 * 49152))
+        .arrayBuffer(),
     );
-    if (!chunk.length) throw Error("Cannot read file");
-    hash.update(chunk);
-    await send(chunk);
-    pos += chunk.length;
+    if (!block.length) throw Error("Cannot read file");
+    hash.update(block);
+    for (let offset = 0; offset < block.length; offset += 49152) {
+      await ready(pos);
+      const frame = block.subarray(offset, offset + 49152);
+      await send(frame);
+      pos += frame.length;
+    }
   }
   await send({ end: hash.digest(), bytes: file.size });
 }
 export async function sink(size, write, commit) {
   const hash = await createSHA256();
-  let n = 0;
+  let n = 0,
+    used = 0;
+  const capacity = 16 * 49152;
+  let batch = new Uint8Array(Math.min(size, capacity));
+
   return async (msg) => {
     if (msg instanceof Uint8Array) {
       n += msg.length;
       if (n > size) throw Error("Unexpected size");
-      hash.update(msg);
-      await write(msg);
+      if (msg.length > batch.length - used) throw Error("Unexpected frame");
+      batch.set(msg, used);
+      used += msg.length;
+      if (used === batch.length) {
+        hash.update(batch);
+        await write(batch);
+        used = 0;
+        batch = new Uint8Array(Math.min(size - n, capacity));
+      }
       return n;
     }
     if (n !== size || msg.bytes !== size || hash.digest() !== msg.end)

@@ -1,6 +1,39 @@
 import Peer from "peerjs";
 import QRCode from "qrcode";
 import { random, derive, channel, transmit, sink } from "./transfer.mjs";
+import { browserDownload } from "./stream.mjs";
+let streamed = false,
+  pendingSave = false,
+  guarded = false;
+function leave(event) {
+  event.preventDefault();
+  event.returnValue = true;
+}
+function shortcut(event) {
+  if (
+    event.key === "F5" ||
+    ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "r")
+  ) {
+    event.preventDefault();
+    label(
+      "warn",
+      "Reload blocked. Keep this tab open until the transfer and download finish.",
+    );
+  }
+}
+function guard(active) {
+  guarded = active;
+  if (active) {
+    window.addEventListener("beforeunload", leave);
+    window.addEventListener("keydown", shortcut);
+  } else {
+    window.removeEventListener("beforeunload", leave);
+    window.removeEventListener("keydown", shortcut);
+    label("warn", "");
+  }
+}
+
+import { duration } from "./time.mjs";
 const $ = (id) => document.getElementById(id);
 const show = (id, on = true) => ($(id).hidden = !on);
 const label = (id, s) => ($(id).textContent = s);
@@ -98,6 +131,17 @@ $("drop").ondrop = (e) => {
   list();
 };
 $("reset").onclick = () => {
+  if (
+    guarded &&
+    !window.confirm(
+      ended
+        ? "Have all downloads finished? Leaving now can discard unsaved files."
+        : "Stop this transfer? Both devices will need a new link.",
+    )
+  )
+    return;
+  guard(false);
+  ended = true;
   peer?.destroy();
   location.reload();
 };
@@ -123,16 +167,19 @@ function screen(title, note = "", action, fn) {
 function fail(err) {
   if (ended) return;
   ended = true;
+  guard(pendingSave);
   clearTimeout(timer);
   writer?.abort().catch(() => {});
   peer?.destroy();
   screen(
     "Transfer stopped",
-    err?.name === "OperationError"
-      ? "Check the password and ask for a fresh link."
-      : err?.message === "Integrity check failed"
-        ? "Size or SHA-256 mismatch. Discard the failed file and send again."
-        : "Check the link, free space and network. Keep both pages open and try a fresh link. Some networks block direct transfers.",
+    err?.message === "Download unavailable"
+      ? "The browser could not finish the download. Allow downloads and check free space, or open a fresh link in desktop Edge or Chrome."
+      : err?.name === "OperationError"
+        ? "Check the password and ask for a fresh link."
+        : err?.message === "Integrity check failed"
+          ? "Size or SHA-256 mismatch. Discard the failed file and send again."
+          : "Check the link, free space and network. Keep both pages open and try a fresh link. Some networks block direct transfers.",
   );
   label("reset", "Start over");
 }
@@ -146,10 +193,14 @@ function record(hash) {
 }
 function finish() {
   ended = true;
+  guard(pendingSave);
   clearTimeout(timer);
   screen(
     "Verified ✓",
-    count +
+    (streamed
+      ? "Check Downloads for completion before closing this tab. "
+      : "") +
+      count +
       " file" +
       (count === 1 ? "" : "s") +
       " matched the original size and SHA-256. " +
@@ -159,9 +210,18 @@ function finish() {
   );
   label("reset", "New transfer");
 }
+let sampleBytes = 0,
+  speed = 0;
 function progress(n) {
-  const seconds = (performance.now() - started) / 1000;
-  const speed = n / Math.max(0.01, seconds);
+  const now = performance.now();
+  const seconds = (now - started) / 1000;
+  if (!paused && seconds >= 0.5 && n > sampleBytes) {
+    const current = (n - sampleBytes) / seconds;
+    const weight = 1 - Math.exp(-seconds / 4);
+    speed = speed ? speed + (current - speed) * weight : current;
+    started = now;
+    sampleBytes = n;
+  }
   $("bar").value = file.size ? n / file.size : 1;
   label(
     "rate",
@@ -172,14 +232,16 @@ function progress(n) {
       (paused
         ? "Paused"
         : speed
-          ? fmt(speed) + "/s · " + Math.ceil((file.size - n) / speed) + "s left"
-          : "Starting…"),
+          ? fmt(speed) + "/s · " + duration((file.size - n) / speed) + " left"
+          : "Estimating…"),
   );
 }
 function begin() {
   started = performance.now();
   paused = false;
   ack = 0;
+  sampleBytes = 0;
+  speed = 0;
   stage = "active";
   screen(
     (sender ? "Sending " : "Receiving ") + (index + 1) + " of " + count,
@@ -187,6 +249,11 @@ function begin() {
     sender ? "Pause" : null,
     () => {
       paused = !paused;
+      if (!paused) {
+        started = performance.now();
+        sampleBytes = ack;
+        speed = 0;
+      }
       label("action", paused ? "Resume" : "Pause");
       progress(ack);
     },
@@ -217,16 +284,49 @@ async function save() {
         suggestedName: file.name,
       });
       writer = await handle.createWritable();
-    } else if (file.size > 134217728) throw Error("Too large");
+    } else if (file.size > 134217728) {
+      label(
+        "note",
+        "Preparing a browser download… Allow the download if prompted.",
+      );
+      try {
+        writer = await browserDownload(file, fail);
+        streamed = true;
+      } catch {
+        if (!ended) {
+          await write({ blocked: true });
+          screen(
+            "Download unavailable",
+            "Allow downloads and retry here, or ask for a new link in desktop Edge or Chrome.",
+            "Retry download",
+            save,
+          );
+        }
+        return;
+      }
+    }
+    if (ended) {
+      await writer?.abort();
+      return;
+    }
     accept = await sink(
       file.size,
       async (bytes) => {
-        if (writer) await writer.write(bytes);
-        else parts.push(bytes);
+        if (writer) {
+          try {
+            await writer.write(bytes);
+          } catch {
+            throw Error("Download unavailable");
+          }
+        } else parts.push(bytes);
       },
       async () => {
         if (writer) {
-          await writer.close();
+          try {
+            await writer.close();
+          } catch {
+            throw Error("Download unavailable");
+          }
           writer = null;
         } else {
           const a = document.createElement("a");
@@ -255,23 +355,34 @@ async function handle(m) {
     return offer();
   }
   if (sender) {
+    if (stage === "offered" && m.blocked) {
+      screen(
+        "Waiting for receiver",
+        "Their browser could not start the download. They can retry, or you can start over and send a new link for desktop Edge or Chrome.",
+      );
+      return;
+    }
     if (stage === "offered" && m.ready) {
       begin();
       digest = null;
       transmit(
         file,
         (m) => {
-          if (m.end) digest = m.end;
+          if (m.end) {
+            digest = m.end;
+            $("bar").value = 1;
+            label("rate", "Waiting for receiver verification…");
+          }
           return write(m);
         },
         async (pos) => {
           while (
             !ended &&
             (paused ||
-              pos - ack > 4194304 ||
+              pos - ack > 8388608 ||
               connection.dataChannel.bufferedAmount > 2097152)
           )
-            await delay(12);
+            await delay(paused ? 100 : 4);
           if (ended) throw Error("Stopped");
         },
       ).catch(fail);
@@ -279,7 +390,7 @@ async function handle(m) {
     }
     if (stage === "active" && Number.isSafeInteger(m.ack)) {
       ack = m.ack;
-      progress(ack);
+      if (!digest) progress(ack);
       return;
     }
     if (stage === "active" && digest && m.verified === digest) {
@@ -309,19 +420,16 @@ async function handle(m) {
             .replace(/[\u0000-\u001f<>:"|?*\u202a-\u202e]/g, "_") || "download",
         size: m.size,
       };
-      if (!window.showSaveFilePicker && file.size > 134217728) {
-        screen(
-          "Desktop browser needed",
-          "For files over 128 MiB, use desktop Chrome or Edge and ask for a new link.",
-        );
-        ended = true;
-        peer.destroy();
-        return;
-      }
+      const useStream = !window.showSaveFilePicker && file.size > 134217728;
       screen(
         "File " + (index + 1) + " of " + count,
-        m.offer + " · " + fmt(file.size),
-        "Accept & save",
+        m.offer +
+          " · " +
+          fmt(file.size) +
+          (useStream
+            ? " · Allow the browser download and keep this tab open until it finishes."
+            : ""),
+        useStream ? "Accept & download" : "Accept & save",
         save,
       );
       return;
@@ -329,12 +437,17 @@ async function handle(m) {
     if (stage === "active") {
       const result = await accept(m);
       if (typeof result === "number") {
-        if (result - ack >= 524288) {
+        if (result === file.size) {
+          $("bar").value = 1;
+          label("rate", "Checking SHA-256 and finishing download…");
+        }
+        if (result !== file.size && result - ack >= 524288) {
           ack = result;
           progress(ack);
           await write({ ack });
         }
       } else {
+        pendingSave = streamed || $("downloads").childElementCount > 0;
         record(result);
         stage = "hello";
         await write({ verified: result });
@@ -377,6 +490,7 @@ $("start").onclick = async () => {
       id = match[1];
       secret = match[2];
     }
+    guard(true);
     show("setup", false);
     show("session");
     label("warn", "");

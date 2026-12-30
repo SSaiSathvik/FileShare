@@ -16,9 +16,11 @@ const fail = (e) => {
   process.exit(1);
 };
 const key = await derive(random(32), "test-password");
-const size = 1073741824 + 1759;
+const size = 2147483648 + 1759;
 let block = crypto.getRandomValues(new Uint8Array(49152)),
   expected = createHash("sha256");
+block = new Uint8Array(Buffer.concat(Array(32).fill(Buffer.from(block))));
+let start;
 const file = {
   size,
   slice(i, j) {
@@ -39,10 +41,27 @@ setInterval(
     ),
   3000,
 );
+// Exercise the no-picker streaming path with a transferred stream.
+const { downloadStream } = await import("./stream.mjs");
+const { writer, readable } = downloadStream();
+const remote = structuredClone(readable, { transfer: [readable] });
+const drained = remote.pipeTo(
+  new WritableStream({
+    write(bytes) {
+      return f.writeFile(bytes);
+    },
+    close() {
+      return f.close();
+    },
+  }),
+);
 let receive = await sink(
   size,
-  (x) => f.writeFile(x),
-  () => f.close(),
+  (x) => writer.write(x),
+  async () => {
+    await writer.close();
+    await drained;
+  },
 );
 b.ondatachannel = ({ channel: dc }) => {
   dc.binaryType = "arraybuffer";
@@ -77,6 +96,7 @@ let send = channel(
       ack = m.ack;
       return;
     }
+    console.log("Seconds", (performance.now() - start) / 1000);
     const actual = createHash("sha256");
     for await (const x of (await fs.open("loop.bin")).createReadStream())
       actual.update(x);
@@ -106,11 +126,13 @@ let send = channel(
   },
   fail,
 );
-dc.onopen = () =>
+dc.onopen = () => {
+  start = performance.now();
   transmit(file, send, async (pos) => {
     while (pos - ack > 4194304 || dc.bufferedAmount > 2097152)
       await new Promise((r) => setTimeout(r, 4));
   }).catch(fail);
+};
 await a.setLocalDescription(await a.createOffer());
 await b.setRemoteDescription(a.localDescription);
 await b.setLocalDescription(await b.createAnswer());
