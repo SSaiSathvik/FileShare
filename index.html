@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>FileShare · Direct file transfer</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background:
+          radial-gradient(ellipse at 50% 26%, #162f34 0, transparent 51%),
+          #090e14;
+        color: #f2f6fc;
+        font:
+          16px/1.55 system-ui,
+          sans-serif;
+        min-height: 100vh;
+      }
+      header,
+      .row,
+      nav {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      header {
+        max-width: 1100px;
+        margin: auto;
+        padding: 25px 5%;
+        font-weight: 750;
+        font-size: 22px;
+        letter-spacing: -1px;
+      }
+      b,
+      summary,
+      a {
+        color: #69f1cc;
+      }
+      main {
+        margin: 5vh auto;
+        width: min(92%, 570px);
+        text-align: center;
+      }
+      h1 {
+        font-size: clamp(36px, 6vw, 54px);
+        letter-spacing: -0.055em;
+        line-height: 1.06;
+        margin: 16px 0;
+      }
+      small,
+      p,
+      details {
+        color: #a9bac8;
+      }
+      p {
+        margin: 10px auto 22px;
+      }
+      small {
+        font-size: 13px;
+      }
+      section {
+        background: #111b26;
+        border: 1px solid #2b3947;
+        border-radius: 26px;
+        box-shadow: 0 24px 65px #0005;
+        padding: clamp(16px, 4vw, 30px);
+        margin: 30px 0 20px;
+      }
+      nav {
+        background: #080f17;
+        padding: 5px;
+        border-radius: 15px;
+        gap: 4px;
+        margin-bottom: 22px;
+      }
+      button,
+      input,
+      a {
+        font: inherit;
+        border: 0;
+        border-radius: 11px;
+        padding: 13px 16px;
+        min-width: 0;
+      }
+      button,
+      a {
+        cursor: pointer;
+        background: #223141;
+        color: white;
+        font-weight: 650;
+        text-decoration: none;
+      }
+      button:hover,
+      a:hover {
+        filter: brightness(1.17);
+      }
+      button:disabled {
+        opacity: 0.48;
+        cursor: default;
+      }
+      nav button {
+        flex: 1;
+        color: #aab8cc;
+        background: none;
+      }
+      nav .active {
+        background: #203b40;
+        color: #73ffda;
+      }
+      .primary {
+        background: #64f2c9;
+        color: #08281f;
+        width: 100%;
+        margin-top: 18px;
+      }
+      input {
+        background: #0b131d;
+        color: white;
+        border: 1px solid #304052;
+        width: 100%;
+        margin-top: 12px;
+      }
+      #drop {
+        display: block;
+        width: 100%;
+        padding: 28px 8px;
+        border: 1.5px dashed #467c79;
+        background: radial-gradient(ellipse at center, #153738, #0f212c);
+        border-radius: 18px;
+        font-size: 19px;
+      }
+      svg,
+      small,
+      a,
+      canvas {
+        display: block;
+        margin: auto;
+      }
+      svg {
+        margin: 0 auto 12px;
+      }
+      #drop small {
+        font-weight: 400;
+        margin-top: 5px;
+      }
+      #list {
+        max-height: 175px;
+        overflow: auto;
+      }
+      .row {
+        font-size: 14px;
+        text-align: left;
+        margin: 8px 0;
+      }
+      .row span {
+        overflow-wrap: anywhere;
+        flex: 1;
+      }
+      .row button {
+        padding: 5px 10px;
+      }
+      details {
+        font-size: 14px;
+        text-align: left;
+        padding: 16px;
+      }
+      summary {
+        cursor: pointer;
+      }
+      #warn {
+        color: #ffba9c;
+      }
+      progress {
+        width: 100%;
+        accent-color: #64f2c9;
+        height: 16px;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      canvas {
+        border-radius: 12px;
+        max-width: 100%;
+      }
+      a {
+        margin-top: 10px;
+        overflow-wrap: anywhere;
+      }
+      #title {
+        overflow-wrap: anywhere;
+      }
+      #folder {
+        font-size: 14px;
+        background: none;
+        color: #69f1cc;
+        padding: 10px;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div><b>⇄</b> FileShare</div>
+      <small style="margin: 0; letter-spacing: 0">● &nbsp; Peer to peer</small>
+    </header>
+    <main>
+      <h1>Share files <b>directly.</b></h1>
+      <p>One link. Two devices. No cloud storage.</p>
+      <section>
+        <div id="setup">
+          <nav>
+            <button id="send" class="active">↑ &nbsp; Send</button
+            ><button id="receive">↓ &nbsp; Receive</button>
+          </nav>
+          <div id="pick">
+            <input type="file" multiple hidden id="files" /><input
+              type="file"
+              webkitdirectory
+              multiple
+              hidden
+              id="folders"
+            />
+            <button id="drop">
+              <svg
+                viewBox="0 0 80 62"
+                width="80"
+                fill="none"
+                stroke="#6cf4cc"
+                stroke-width="2.5"
+                stroke-linejoin="round"
+                stroke-linecap="round"
+              >
+                <path
+                  d="M9 47V13Q9 7 15 7H32L41 16H65Q71 16 71 22V48Q71 54 65 54H15Q9 54 9 47Z"
+                  fill="#184d48"
+                />
+                <path d="M40 44V25M32 33L40 25L48 33" /></svg
+              >Choose files<small>or drop files here · any format</small>
+            </button>
+            <button id="folder">+ Add a folder</button>
+            <div id="list"></div>
+            <small id="total"></small>
+          </div>
+          <div id="join" hidden>
+            <strong>Have a transfer link?</strong
+            ><input
+              id="url"
+              aria-label="Transfer link"
+              placeholder="Paste your FileShare link"
+            />
+          </div>
+          <input
+            type="password"
+            id="password"
+            autocomplete="off"
+            aria-label="Transfer password"
+            placeholder="Password (optional)"
+          />
+          <button class="primary" id="start">Create sharing link →</button>
+        </div>
+        <div id="session" hidden>
+          <h2 id="title" aria-live="polite"></h2>
+          <p id="note"></p>
+          <div hidden id="invite">
+            <canvas id="qr"></canvas
+            ><input readonly id="link" aria-label="One-time link" /><button
+              class="primary"
+              id="copy"
+            >
+              Copy link
+            </button>
+          </div>
+          <div hidden id="meter">
+            <progress id="bar" max="1"></progress>
+            <p id="rate"></p>
+          </div>
+          <div id="checks"></div>
+          <div id="downloads"></div>
+          <button id="action" class="primary" hidden></button><br /><button
+            id="reset"
+          >
+            Cancel
+          </button>
+        </div>
+        <div id="warn" role="alert"></div>
+      </section>
+      <small>Keep both devices awake and this page open until verified.</small>
+      <details>
+        <summary>How does FileShare work?</summary>
+        <p>
+          Send the link privately. Anyone with it and the optional password can
+          receive the files. Use a fresh password and send it separately. Each
+          link works for one connection. If interrupted, start again.
+        </p>
+        <p>
+          Files travel directly over WebRTC. PeerJS Cloud and Google STUN help
+          connect devices and can see network metadata. Peers may see each
+          other’s IP addresses. Restricted networks can prevent a connection.
+        </p>
+        <p>
+          Use desktop Chrome or Edge for large downloads. Other browsers may be
+          limited to 128 MiB per file. Save each file separately. Folder names
+          appear in the list, but folders aren't recreated. Only accept files
+          from people you trust.
+        </p>
+      </details>
+    </main>
+    <script defer src="app.js"></script>
+  </body>
+</html>
